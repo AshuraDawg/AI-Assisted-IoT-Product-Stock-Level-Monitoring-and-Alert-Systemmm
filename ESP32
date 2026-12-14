@@ -1,0 +1,678 @@
+#include <WiFi.h>
+#include <WebServer.h>
+
+// =====================================
+// WIFI SETTINGS
+// =====================================
+
+const char* ssid = "aki";
+const char* password = "aybi113005";
+
+// Replace with your Wi-Fi or 2.4 GHz hotspot details.
+
+// =====================================
+// ESP32 SERIAL PINS
+// =====================================
+
+#define RXD2 16
+#define TXD2 17
+
+// =====================================
+// WEB SERVER
+// =====================================
+
+WebServer server(80);
+
+// =====================================
+// PRODUCT 1 AUTOMATIC SENSOR DATA
+// =====================================
+
+float product1Distance = -1;
+String product1Status = "WAITING";
+
+unsigned long lastReceived = 0;
+bool dataReceived = false;
+
+// =====================================
+// DASHBOARD HTML
+// =====================================
+
+const char MAIN_page[] PROGMEM = R"rawliteral(
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>StockVision Dashboard</title>
+
+<style>
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  font-family: Arial, sans-serif;
+}
+
+body {
+  background: #f3f6fb;
+  color: #172033;
+}
+
+.sidebar {
+  position: fixed;
+  width: 230px;
+  height: 100vh;
+  background: #101a30;
+  color: white;
+  padding: 30px 20px;
+}
+
+.logo {
+  font-size: 24px;
+  font-weight: bold;
+  color: #38bdf8;
+  margin-bottom: 40px;
+}
+
+.nav-title {
+  color: #8290a8;
+  font-size: 11px;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+.nav-item {
+  background: #1e2b46;
+  padding: 14px;
+  border-radius: 9px;
+}
+
+.main {
+  margin-left: 230px;
+  padding: 35px;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 15px;
+  margin-bottom: 30px;
+}
+
+.header h1 {
+  font-size: 27px;
+}
+
+.header p {
+  color: #7c879b;
+  margin-top: 8px;
+  font-size: 14px;
+}
+
+.connection {
+  background: #dcfce7;
+  color: #15803d;
+  padding: 10px 16px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.section-title {
+  font-size: 19px;
+  margin-bottom: 18px;
+}
+
+.product-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 650px);
+  gap: 20px;
+}
+
+.product-card {
+  background: white;
+  border-radius: 15px;
+  padding: 25px;
+  box-shadow: 0 4px 15px rgba(0,0,0,0.04);
+}
+
+.product-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.product-name {
+  font-size: 18px;
+  font-weight: bold;
+}
+
+.product-number {
+  color: #8994a7;
+  font-size: 12px;
+  margin-top: 5px;
+}
+
+.status {
+  display: inline-block;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+.normal {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.low {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.critical {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.error {
+  background: #e5e7eb;
+  color: #374151;
+}
+
+.product-value {
+  font-size: 32px;
+  font-weight: bold;
+  margin-bottom: 7px;
+}
+
+.product-description {
+  color: #8994a7;
+  font-size: 13px;
+}
+
+.product-footer {
+  border-top: 1px solid #edf0f5;
+  margin-top: 20px;
+  padding-top: 15px;
+  color: #7c879b;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.footer {
+  text-align: center;
+  margin-top: 30px;
+  color: #929bad;
+  font-size: 12px;
+}
+
+@media(max-width: 850px) {
+
+  .sidebar {
+    position: relative;
+    width: 100%;
+    height: auto;
+    padding: 18px;
+  }
+
+  .logo {
+    margin-bottom: 15px;
+  }
+
+  .main {
+    margin-left: 0;
+    padding: 20px;
+  }
+
+  .product-grid {
+    grid-template-columns: 1fr;
+  }
+
+}
+
+</style>
+
+</head>
+
+<body>
+
+<!-- SIDEBAR -->
+
+<div class="sidebar">
+
+  <div class="logo">StockVision.</div>
+
+  <div class="nav-title">MAIN MENU</div>
+
+  <div class="nav-item">Product Dashboard</div>
+
+</div>
+
+<!-- MAIN DASHBOARD -->
+
+<div class="main">
+
+  <div class="header">
+
+    <div>
+      <h1>Product Inventory</h1>
+      <p>Monitor your product stock levels in one dashboard.</p>
+    </div>
+
+    <div class="connection" id="connection">
+      CONNECTING...
+    </div>
+
+  </div>
+
+  <h2 class="section-title">Product Monitoring</h2>
+
+  <div class="product-grid">
+
+    <!-- PRODUCT 1 ONLY -->
+
+    <div class="product-card">
+
+      <div class="product-top">
+
+        <div>
+          <div class="product-name">Product 1</div>
+          <div class="product-number">
+            Automatic monitoring
+          </div>
+        </div>
+
+        <span id="status1" class="status error">
+          WAITING
+        </span>
+
+      </div>
+
+      <div class="product-value">
+
+        <span id="distance1">--</span>
+
+        <span style="font-size:15px;color:#8994a7;">
+          cm
+        </span>
+
+      </div>
+
+      <div class="product-description">
+        Ultrasonic sensor measurement
+      </div>
+
+      <div class="product-footer">
+        Source: Arduino Uno + HC-SR04
+      </div>
+
+      <div class="product-footer">
+
+        <strong>Stock Thresholds</strong><br>
+
+        IN STOCK: Below 5 cm<br>
+
+        LOW STOCK: 5 to below 15 cm<br>
+
+        OUT OF STOCK: 15 cm or higher
+
+      </div>
+
+    </div>
+
+  </div>
+
+  <!-- FOOTER -->
+
+  <div class="footer">
+
+    StockVision | IoT Product Stock Monitoring System
+
+    <br><br>
+
+    Last Update:
+    <span id="lastUpdate">Waiting...</span>
+
+  </div>
+
+</div>
+
+<script>
+
+// =====================================
+// CHANGE STATUS DESIGN
+// =====================================
+
+function setStatus(id, status) {
+
+  const element = document.getElementById(id);
+
+  element.innerText = status;
+  element.className = "status";
+
+  if (status === "IN STOCK") {
+
+    element.classList.add("normal");
+
+  }
+
+  else if (status === "LOW STOCK") {
+
+    element.classList.add("low");
+
+  }
+
+  else if (status === "OUT OF STOCK") {
+
+    element.classList.add("critical");
+
+  }
+
+  else {
+
+    element.classList.add("error");
+
+  }
+
+}
+
+// =====================================
+// UPDATE DASHBOARD
+// =====================================
+
+async function updateDashboard() {
+
+  try {
+
+    const response = await fetch("/api");
+
+    if (!response.ok) {
+
+      throw new Error("API error");
+
+    }
+
+    const data = await response.json();
+
+    // CONNECTION STATUS
+
+    document.getElementById("connection").innerText =
+
+      data.connected
+      ? "● CONNECTED"
+      : "● SENSOR OFFLINE";
+
+    // PRODUCT 1 DISTANCE
+
+    document.getElementById("distance1").innerText =
+
+      data.p1.distance >= 0
+      ? data.p1.distance.toFixed(1)
+      : "--";
+
+    // PRODUCT 1 STATUS
+
+    setStatus("status1", data.p1.status);
+
+    // LAST UPDATE
+
+    document.getElementById("lastUpdate").innerText =
+
+      new Date().toLocaleTimeString();
+
+  }
+
+  catch(error) {
+
+    document.getElementById("connection").innerText =
+
+      "● DASHBOARD DISCONNECTED";
+
+  }
+
+}
+
+// UPDATE EVERY 2 SECONDS
+
+updateDashboard();
+
+setInterval(updateDashboard, 2000);
+
+</script>
+
+</body>
+</html>
+
+)rawliteral";
+
+// =====================================
+// READ DATA FROM ARDUINO UNO
+// =====================================
+
+void readArduinoData() {
+
+  while (Serial2.available()) {
+
+    String receivedData =
+      Serial2.readStringUntil('\n');
+
+    receivedData.trim();
+
+    int commaIndex = receivedData.indexOf(',');
+
+    if (commaIndex <= 0) {
+      continue;
+    }
+
+    String distanceText =
+      receivedData.substring(0, commaIndex);
+
+    String statusText =
+      receivedData.substring(commaIndex + 1);
+
+    statusText.trim();
+
+    float newDistance = distanceText.toFloat();
+
+    bool validStatus =
+      statusText == "IN STOCK" ||
+      statusText == "LOW STOCK" ||
+      statusText == "OUT OF STOCK" ||
+      statusText == "SENSOR ERROR";
+
+    if (!validStatus) {
+      continue;
+    }
+
+    if (newDistance >= 0) {
+
+      product1Distance = newDistance;
+      product1Status = statusText;
+
+      dataReceived = true;
+      lastReceived = millis();
+
+    }
+
+    else if (statusText == "SENSOR ERROR") {
+
+      product1Distance = -1;
+      product1Status = "SENSOR ERROR";
+
+      dataReceived = true;
+      lastReceived = millis();
+
+    }
+
+  }
+
+}
+
+// =====================================
+// API DATA
+// =====================================
+
+void handleAPI() {
+
+  bool connected =
+    dataReceived && (millis() - lastReceived < 5000);
+
+  String p1Status = product1Status;
+
+  if (!connected) {
+
+    p1Status = "WAITING";
+
+  }
+
+  String json = "{";
+
+  json += "\"connected\":";
+
+  json += connected ? "true" : "false";
+
+  json += ",\"p1\":{";
+
+  json += "\"distance\":";
+
+  json += String(product1Distance, 1);
+
+  json += ",\"status\"😕"";
+
+  json += p1Status;
+
+  json += "\"}";
+
+  json += "}";
+
+  server.send(200, "application/json", json);
+
+}
+
+// =====================================
+// DASHBOARD PAGE
+// =====================================
+
+void handleRoot() {
+
+  server.send_P(
+    200,
+    "text/html",
+    MAIN_page
+  );
+
+}
+
+// =====================================
+// SETUP
+// =====================================
+
+void setup() {
+
+  Serial.begin(115200);
+
+  // ARDUINO UNO COMMUNICATION
+
+  Serial2.begin(
+    9600,
+    SERIAL_8N1,
+    RXD2,
+    TXD2
+  );
+
+  Serial2.setTimeout(50);
+
+  Serial.println();
+
+  Serial.println("STOCKVISION STARTING...");
+
+  // WIFI CONNECTION
+
+  WiFi.mode(WIFI_STA);
+
+  WiFi.begin(ssid, password);
+
+  Serial.print("Connecting to Wi-Fi");
+
+  unsigned long startAttempt = millis();
+
+  while (
+    WiFi.status() != WL_CONNECTED &&
+    millis() - startAttempt < 20000
+  ) {
+
+    delay(500);
+
+    Serial.print(".");
+
+  }
+
+  Serial.println();
+
+  if (WiFi.status() == WL_CONNECTED) {
+
+    Serial.println("Wi-Fi Connected!");
+
+    Serial.print("Dashboard IP: ");
+
+    Serial.println(WiFi.localIP());
+
+  }
+
+  else {
+
+    Serial.println("Wi-Fi connection failed!");
+
+  }
+
+  // WEB SERVER ROUTES
+
+  server.on("/", handleRoot);
+
+  server.on("/api", handleAPI);
+
+  server.begin();
+
+  Serial.println("Web server started!");
+
+}
+
+// =====================================
+// MAIN LOOP
+// =====================================
+
+void loop() {
+
+  readArduinoData();
+
+  server.handleClient();
+
+  // WIFI RECONNECTION
+
+  if (WiFi.status() != WL_CONNECTED) {
+
+    static unsigned long previousReconnect = 0;
+
+    if (millis() - previousReconnect >= 10000) {
+
+      previousReconnect = millis();
+
+      WiFi.reconnect();
+
+    }
+
+  }
+
+}
